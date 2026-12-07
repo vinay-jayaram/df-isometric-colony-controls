@@ -1,0 +1,14 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.3 lua-check
+      - run: luacheck .
+      - run: lua5.3 tests/run.lua
+      - run: lua5.3 tests/render_preview.lua preview.ppm
