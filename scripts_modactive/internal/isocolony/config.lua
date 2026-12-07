@@ -10,7 +10,7 @@
 DEFAULTS = {
     pan_speed = 1,          -- tiles per keypress
     pan_speed_fast = 6,
-    depth = 5,              -- z-levels drawn below the current layer
+    depth = 40,             -- max z-levels scanned below the current layer
     wall_mode = 'low',      -- 'low' (cut-away walls) or 'full'
     speeds = {1, 2, 4},     -- multipliers of the FPS cap at open time
     dig_priority = 4,

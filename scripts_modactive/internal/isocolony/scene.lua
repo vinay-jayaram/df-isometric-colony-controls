@@ -48,12 +48,15 @@ local function sort_items(items)
     end)
 end
 
--- opts: depth (levels below cam.z to draw), wall_h ('low' | 'full'),
+-- Everything below the cut level (cam.z) is drawn down to the first solid
+-- tile in each column, so hills, valleys and cliffs several levels apart are
+-- visible at once; opts.depth only caps how far down a column is scanned.
+-- opts: depth (max levels below cam.z), wall_mode ('low' | 'full'),
 --       hover {x,y,z}, preview {x1,y1,x2,y2,z,valid}, show_zones (bool)
 function Scene:build(cam, sw, sh, W, opts)
     opts = opts or {}
     local tw, th, zh = proj.tile_dims(cam)
-    local zdepth = opts.depth or 4
+    local zdepth = opts.depth or 40
     local zmin = math.max(0, cam.z - zdepth)
     local top_h = opts.wall_mode == 'full' and zh or math.max(2, zh // 4)
     local xmax, ymax = W.map_size()
@@ -72,100 +75,142 @@ function Scene:build(cam, sw, sh, W, opts)
         seq = seq + 1
         items[seq] = {
             sprite=sprite, x=math.floor(sx + sprite.ox), y=math.floor(sy + sprite.oy),
-            d=u + v + d, layer=layer, seq=seq, ref=ref,
+            d=u + v + d, layer=layer, seq=seq, ref=ref, tx=x, ty=y, tz=z,
         }
     end
-    local function fog(z) return math.min(0.75, (cam.z - z) * 0.16) end
+    -- fade with depth below the highest visible ground, not below the cut, so
+    -- a camera parked above the terrain doesn't dim everything
+    local ztop = zmin
+    for y = y1, y2, 4 do
+        for x = x1, x2, 4 do
+            for z = cam.z, ztop + 1, -1 do
+                local t = W.get_tile(x, y, z)
+                if t and t.shape ~= 'EMPTY' then ztop = z; break end
+            end
+        end
+    end
+    local function fog(z) return math.min(0.55, math.max(0, ztop - z) * 0.05) end
+
+    local function solid(t) return t and (t.hidden or (SOLID[t.shape] and t.mat ~= 'TREE')) end
+    local function open(t) return t and not t.hidden and not (SOLID[t.shape] and t.mat ~= 'TREE') end
+    -- the two neighbours whose faces point at the viewer in this rotation
+    local fx1, fy1 = proj.unrotate(1, 0, rot)
+    local fx2, fy2 = proj.unrotate(0, 1, rot)
+    -- cliff faces: keep stacking solid blocks under a column top while a
+    -- viewer-facing neighbour is open at that level
+    local function cliff(x, y, z)
+        for zz = z, zmin, -1 do
+            local t = W.get_tile(x, y, zz)
+            if not solid(t) then return end
+            if not (open(W.get_tile(x + fx1, y + fy1, zz)) or open(W.get_tile(x + fx2, y + fy2, zz))) then
+                return
+            end
+            local c = t.hidden and 'hidden' or material_color(t)
+            add(sprites.block(tw, th, zh, c, t.hidden and 'hidden_side' or c, fog(zz)), x, y, zz, zz, 0)
+        end
+    end
+    local margin = 3 * zh + th
 
     for y = y1, y2 do
         for x = x1, x2 do
-            for z = cam.z, zmin, -1 do
-                local t = W.get_tile(x, y, z)
-                if not t then break end
-                local f = fog(z)
-                local k = tile_key(x, y, 0)
-                local shape = t.shape
-                if t.hidden then
-                    local h = z == cam.z and top_h or zh
-                    add(sprites.block(tw, th, h, 'hidden', 'hidden_side', f), x, y, z, z, 0)
-                    if not surf[k] then surf[k], top[k] = z, h end
-                    break
-                elseif SOLID[shape] and t.mat == 'TREE' then
-                    add(sprites.trunk(tw, th, zh, f), x, y, z, z, 2)
-                elseif SOLID[shape] then
-                    local h = z == cam.z and top_h or zh
-                    local c = material_color(t)
-                    add(sprites.block(tw, th, h, c, c, f), x, y, z, z, 0)
-                    if t.dig then
-                        add(sprites.floor_tile(tw, th, 'designate', f, {alpha=150, lift=h, pattern='stripes'}),
-                            x, y, z, z, 5)
-                    end
-                    if not surf[k] then
-                        if z == cam.z then
-                            surf[k], top[k] = z, h
-                        else
-                            surf[k], top[k] = z + 1, 0
+            local sx0, sy0 = proj.project(cam, sw, sh, x, y, cam.z)
+            if sx0 > -tw and sx0 < sw + tw then
+                for z = cam.z, zmin, -1 do
+                    -- lower levels only move further down the screen
+                    if sy0 + (cam.z - z) * zh - margin > sh then break end
+                    local t = W.get_tile(x, y, z)
+                    if not t then break end
+                    local f = fog(z)
+                    local k = tile_key(x, y, 0)
+                    local shape = t.shape
+                    if t.hidden then
+                        local h = z == cam.z and top_h or zh
+                        add(sprites.block(tw, th, h, 'hidden', 'hidden_side', f), x, y, z, z, 0)
+                        if not surf[k] then surf[k], top[k] = z, h end
+                        cliff(x, y, z - 1)
+                        break
+                    elseif SOLID[shape] and t.mat == 'TREE' then
+                        add(sprites.trunk(tw, th, zh, f), x, y, z, z, 2)
+                    elseif SOLID[shape] then
+                        local h = z == cam.z and top_h or zh
+                        local c = material_color(t)
+                        add(sprites.block(tw, th, h, c, c, f), x, y, z, z, 0)
+                        if t.dig then
+                            add(sprites.floor_tile(tw, th, 'designate', f, {alpha=150, lift=h, pattern='stripes'}),
+                                x, y, z, z, 5)
                         end
-                    end
-                    break
-                elseif FLOORLIKE[shape] then
-                    local c = material_color(t)
-                    local below = W.get_tile(x, y, z - 1)
-                    local solid_below = below and (SOLID[below.shape] or below.hidden) and below.mat ~= 'TREE'
-                    if solid_below then
-                        local bc = below.hidden and 'hidden_side' or material_color(below)
-                        add(sprites.block(tw, th, zh, c, bc, f), x, y, z - 1, z - 1, 0)
-                    else
-                        -- thin slab so floors over open space still show an edge
-                        local slab = math.max(1, zh // 4)
-                        add(sprites.block(tw, th, slab, c, 'hidden_side', f, {drop=slab}), x, y, z, z - 1, 0)
-                    end
-                    if shape == 'STAIR_UP' then
-                        add(sprites.stairs(tw, th, 'up', f), x, y, z, z - 1, 1)
-                    elseif shape == 'STAIR_DOWN' then
-                        add(sprites.stairs(tw, th, 'down', f), x, y, z, z - 1, 1)
-                    elseif shape == 'STAIR_UPDOWN' then
-                        add(sprites.stairs(tw, th, 'updown', f), x, y, z, z - 1, 1)
-                    elseif shape == 'RAMP' then
-                        add(sprites.ramp(tw, th, zh, c, f), x, y, z, z, 2)
-                    elseif shape == 'BOULDER' then
-                        add(sprites.blob(tw, th, 0.5, 0.9, th // 4, 'boulder', f), x, y, z, z, 2)
-                    elseif shape == 'PEBBLES' then
-                        add(sprites.dots(tw, th, 'boulder', f), x, y, z, z - 1, 1)
-                    elseif shape == 'SHRUB' then
-                        add(sprites.blob(tw, th, 0.5, 0.9, th // 4, 'shrub', f), x, y, z, z, 2)
-                    elseif shape == 'SAPLING' then
-                        add(sprites.blob(tw, th, 0.25, 0.6, th // 4, 'leaves', f), x, y, z, z, 2)
-                    elseif shape == 'ENDLESS_PIT' then
-                        add(sprites.floor_tile(tw, th, 'hidden', f), x, y, z, z - 1, 1)
-                    end
-                    if t.flow and t.flow > 0 then
+                        if not surf[k] then
+                            if z == cam.z then
+                                surf[k], top[k] = z, h
+                            else
+                                surf[k], top[k] = z + 1, 0
+                            end
+                        end
+                        cliff(x, y, z - 1)
+                        break
+                    elseif FLOORLIKE[shape] then
+                        local c = material_color(t)
+                        local below = W.get_tile(x, y, z - 1)
+                        local solid_below = below and (SOLID[below.shape] or below.hidden) and below.mat ~= 'TREE'
+                        if solid_below then
+                            local bc = below.hidden and 'hidden_side' or material_color(below)
+                            add(sprites.block(tw, th, zh, c, bc, f), x, y, z - 1, z - 1, 0)
+                        else
+                            -- thin slab so floors over open space still show an edge
+                            local slab = math.max(1, zh // 4)
+                            add(sprites.block(tw, th, slab, c, 'hidden_side', f, {drop=slab}), x, y, z, z - 1, 0)
+                        end
+                        if shape == 'STAIR_UP' then
+                            add(sprites.stairs(tw, th, 'up', f), x, y, z, z - 1, 1)
+                        elseif shape == 'STAIR_DOWN' then
+                            add(sprites.stairs(tw, th, 'down', f), x, y, z, z - 1, 1)
+                        elseif shape == 'STAIR_UPDOWN' then
+                            add(sprites.stairs(tw, th, 'updown', f), x, y, z, z - 1, 1)
+                        elseif shape == 'RAMP' then
+                            add(sprites.ramp(tw, th, zh, c, f), x, y, z, z, 2)
+                        elseif shape == 'BOULDER' then
+                            add(sprites.blob(tw, th, 0.5, 0.9, th // 4, 'boulder', f), x, y, z, z, 2)
+                        elseif shape == 'PEBBLES' then
+                            add(sprites.dots(tw, th, 'boulder', f), x, y, z, z - 1, 1)
+                        elseif shape == 'SHRUB' then
+                            add(sprites.blob(tw, th, 0.5, 0.9, th // 4, 'shrub', f), x, y, z, z, 2)
+                        elseif shape == 'SAPLING' then
+                            add(sprites.blob(tw, th, 0.25, 0.6, th // 4, 'leaves', f), x, y, z, z, 2)
+                        elseif shape == 'ENDLESS_PIT' then
+                            add(sprites.floor_tile(tw, th, 'hidden', f), x, y, z, z - 1, 1)
+                        end
+                        if t.flow and t.flow > 0 then
+                            add(sprites.floor_tile(tw, th, t.magma and 'magma' or 'water', f,
+                                    {alpha=170, lift=t.flow * zh // 7, pattern='flat'}), x, y, z, z, 3)
+                        end
+                        if t.item then
+                            add(sprites.dots(tw, th, 'item', f), x, y, z, z - 1, 2)
+                        end
+                        if t.dig then
+                            add(sprites.floor_tile(tw, th, 'designate', f, {alpha=130, pattern='stripes'}),
+                                x, y, z, z - 1, 5)
+                        end
+                        if not surf[k] then surf[k], top[k] = z, 0 end
+                        -- keep scanning under floors that hang over open space
+                        -- (rooms behind a cliff face show through)
+                        if solid_below then
+                            cliff(x, y, z - 2)
+                            break
+                        end
+                    elseif TREE_PARTS[shape] then
+                        if shape == 'TRUNK_BRANCH' then
+                            add(sprites.trunk(tw, th, zh, f), x, y, z, z, 2)
+                        end
+                        add(sprites.blob(tw, th, 0.9, 1.6, zh // 2, 'leaves', f, {alpha=230}), x, y, z, z, 3)
+                        if t.dig then
+                            add(sprites.floor_tile(tw, th, 'designate', f,
+                                    {alpha=150, lift=zh // 2, pattern='stripes'}),
+                                x, y, z, z, 6)
+                        end
+                    elseif t.flow and t.flow > 0 then
                         add(sprites.floor_tile(tw, th, t.magma and 'magma' or 'water', f,
                                 {alpha=170, lift=t.flow * zh // 7, pattern='flat'}), x, y, z, z, 3)
                     end
-                    if t.item then
-                        add(sprites.dots(tw, th, 'item', f), x, y, z, z - 1, 2)
-                    end
-                    if t.dig then
-                        add(sprites.floor_tile(tw, th, 'designate', f, {alpha=130, pattern='stripes'}),
-                            x, y, z, z - 1, 5)
-                    end
-                    if not surf[k] then surf[k], top[k] = z, 0 end
-                    -- keep scanning under floors that hang over open space
-                    -- (rooms behind a cliff face show through)
-                    if solid_below then break end
-                elseif TREE_PARTS[shape] then
-                    if shape == 'TRUNK_BRANCH' then
-                        add(sprites.trunk(tw, th, zh, f), x, y, z, z, 2)
-                    end
-                    add(sprites.blob(tw, th, 0.9, 1.6, zh // 2, 'leaves', f, {alpha=230}), x, y, z, z, 3)
-                    if t.dig then
-                        add(sprites.floor_tile(tw, th, 'designate', f, {alpha=150, lift=zh // 2, pattern='stripes'}),
-                            x, y, z, z, 6)
-                    end
-                elseif t.flow and t.flow > 0 then
-                    add(sprites.floor_tile(tw, th, t.magma and 'magma' or 'water', f,
-                            {alpha=170, lift=t.flow * zh // 7, pattern='flat'}), x, y, z, z, 3)
                 end
             end
         end

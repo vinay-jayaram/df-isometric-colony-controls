@@ -324,8 +324,8 @@ function ACTIONS.toggle_walls(self)
     self.st.wall_mode = self.st.wall_mode == 'low' and 'full' or 'low'
 end
 function ACTIONS.toggle_zones(self) self.st.show_zones = not self.st.show_zones end
-function ACTIONS.depth_more(self) self.st.depth = math.min(15, self.st.depth + 1) end
-function ACTIONS.depth_less(self) self.st.depth = math.max(0, self.st.depth - 1) end
+function ACTIONS.depth_more(self) self.st.depth = math.min(150, self.st.depth + 5) end
+function ACTIONS.depth_less(self) self.st.depth = math.max(0, self.st.depth - 5) end
 function ACTIONS.help(self) self.st.help = not self.st.help end
 function ACTIONS.open_classic(self) self:open_classic() end
 function ACTIONS.close(self) self:dismiss() end

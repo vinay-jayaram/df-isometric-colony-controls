@@ -161,6 +161,28 @@ H.test('scene: hidden tiles below the surface are never scanned past', function(
     H.eq(sc.surf[scene.tile_key(20, 20, 0)], 2, 'hidden rock at the cut level is the surface')
 end)
 
+H.test('scene: terrain at many levels below the cut is drawn, with full cliff faces', function()
+    local W = mock.sample()
+    local sc = scene.new()
+    for rot = 0, 3 do
+        local cam = proj.new_camera(40, 40, 15)
+        cam.rot, cam.zoom = rot, 1
+        local items = sc:build(cam, 1280, 720, W, {})
+        local levels, stacks = {}, {}
+        for _, it in ipairs(items) do
+            if it.sprite.id:find('^block') then
+                levels[it.tz] = true
+                local k = it.tx .. ',' .. it.ty
+                stacks[k] = (stacks[k] or 0) + 1
+            end
+        end
+        H.ok(levels[0] and levels[13], 'expected canyon floor and mountain top, rot ' .. rot)
+        local tallest = 0
+        for _, n in pairs(stacks) do tallest = math.max(tallest, n) end
+        H.ok(tallest >= 4, 'expected a multi-level cliff face, rot ' .. rot)
+    end
+end)
+
 H.test('scene: pick returns the visible surface tile under the mouse', function()
     local W = mock.sample()
     local sc = scene.new()

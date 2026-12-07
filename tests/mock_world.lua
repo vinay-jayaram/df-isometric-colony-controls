@@ -5,6 +5,7 @@ function M.new(opts)
     opts = opts or {}
     local W = {xmax=opts.xmax or 48, ymax=opts.ymax or 48, zmax=opts.zmax or 10}
     local surface = opts.surface or 5
+    local height = opts.height or function() return surface end
     local tiles = {}
     local function key(x, y, z) return (z * 4096 + y) * 4096 + x end
     function W.set(x, y, z, t) tiles[key(x, y, z)] = t end
@@ -14,11 +15,18 @@ function M.new(opts)
         if x < 0 or y < 0 or z < 0 or x >= W.xmax or y >= W.ymax or z >= W.zmax then return nil end
         local t = tiles[key(x, y, z)]
         if t then return t end
-        if z < surface then
-            return {shape='WALL', mat=z < surface - 1 and 'STONE' or 'SOIL', special='NORMAL',
-                    hidden=z < surface - 2, flow=0}
-        elseif z == surface then
-            return {shape='FLOOR', mat='GRASS_LIGHT', special='NORMAL', flow=0}
+        local h = height(x, y)
+        if z < h then
+            -- rock is revealed where it borders open air, like dug or cliff faces
+            local exposed = h - 2
+            for _, d in ipairs{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} do
+                exposed = math.min(exposed, height(x + d[1], y + d[2]))
+            end
+            return {shape='WALL', mat=z < h - 1 and 'STONE' or 'SOIL', special='NORMAL',
+                    hidden=z < exposed, flow=0}
+        elseif z == h then
+            local mat = h >= (opts.rock_line or 99) and 'STONE' or 'GRASS_LIGHT'
+            return {shape='FLOOR', mat=mat, special='NORMAL', flow=h <= (opts.water_line or -1) and 7 or 0}
         end
         return {shape='EMPTY', mat='AIR', special='NONE', flow=0}
     end
@@ -52,9 +60,23 @@ function M.new(opts)
     return W
 end
 
+-- terrain outside the 40x40 fortress area: a stepped mountain to the east
+-- and a river canyon to the south, so several levels are visible at once
+local function sample_height(x, y)
+    if y >= 42 then
+        return math.max(1, math.min(5, math.abs(y - 52) - 1))
+    elseif x >= 42 and x <= 50 and y >= 30 and y <= 38 then
+        return 12 -- sheer-sided mesa
+    elseif x >= 40 then
+        local d = math.sqrt((x - 54) ^ 2 + (y - 20) ^ 2)
+        return math.floor(math.max(6, 14 - d / 1.8))
+    end
+    return 5
+end
+
 -- a little fortress: a hill with a dug room, stairs, a tree, water, units
 function M.sample()
-    local W = M.new{xmax=40, ymax=40, zmax=10, surface=5}
+    local W = M.new{xmax=64, ymax=64, zmax=16, height=sample_height, rock_line=11, water_line=1}
     for y = 0, 39 do
         for x = 24, 39 do
             -- hill: walls at z5, grass on top at z6

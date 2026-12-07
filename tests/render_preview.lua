@@ -1,6 +1,6 @@
 -- Renders the sample fortress through the real scene + compositor into a
 -- PPM image, so the isometric output can be inspected without DF:
---   lua5.3 tests/render_preview.lua out.ppm [rot] [zoom] [z]
+--   lua5.3 tests/render_preview.lua out.ppm [rot] [zoom] [z] [x] [y]
 local H = dofile((arg[0]:match('^(.*)/[^/]+$') or '.') .. '/harness.lua')
 local mock = dofile(H.root .. '/tests/mock_world.lua')
 local proj = reqscript('internal/isocolony/projection')
@@ -9,7 +9,7 @@ local compositor = reqscript('internal/isocolony/compositor')
 local sprites = reqscript('internal/isocolony/sprites')
 
 local out = arg[1] or 'preview.ppm'
-local cols, rows = 120, 50
+local cols, rows = 160, 60
 local CW, CH = 8, 12
 local store = {}
 local backend = {
@@ -17,12 +17,12 @@ local backend = {
     texpos=function(h) return h end,
 }
 local W = mock.sample()
-local cam = proj.new_camera(22, 20, tonumber(arg[4]) or 6)
+local cam = proj.new_camera(tonumber(arg[5]) or 32, tonumber(arg[6]) or 32, tonumber(arg[4]) or 15)
 cam.rot = tonumber(arg[2]) or 0
 cam.zoom = tonumber(arg[3]) or 2
 local sc = scene.new()
 local items = sc:build(cam, cols * CW, rows * CH, W, {
-    depth=4, hover={x=20, y=24, z=5}, preview={x1=31, y1=26, x2=34, y2=28, z=5},
+    hover={x=20, y=24, z=5}, preview={x1=31, y1=26, x2=34, y2=28, z=5},
 })
 local comp = compositor.new(backend, CW, CH, {budget=1e9})
 local frame = comp:build(items, cols, rows)

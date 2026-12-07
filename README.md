@@ -42,7 +42,7 @@ Load a fortress and press `Ctrl-I`, or run `isocolony` in the DFHack console.
 | Next / previous tool | Tab / Shift-Tab |
 | Dig priority | `[` / `]` |
 | Cut-away or full-height walls | `V` |
-| Levels drawn below | `,` / `.` |
+| Max levels scanned below the cut | `,` / `.` |
 | Show/hide zones | Shift-`Z` |
 | Open selection in classic UI | Enter |
 | Cancel tool, close panel, then leave | Esc / right-click |
@@ -52,9 +52,11 @@ Left-click a unit, building or tile to inspect it. With a tool selected,
 left-drag to designate or place over an area. Fixed-size buildings like
 workshops are placed centered on the cursor.
 
-Like Timberborn's layer view, the current layer is cut away: walls on it are
-drawn low so you can see into rooms, and up to five levels below stay visible
-and fade with depth.
+Like Timberborn and Whiskerwood, you see every level at once: hills,
+valleys, cliffs and rivers are drawn at their real heights, down to whatever
+is visible from the camera. Moving the layer up or down (Shift-wheel, `R`/`F`)
+sets a cut level: everything above it is hidden, and walls on that level are
+drawn low so you can look into rooms. Lower ground fades slightly with depth.
 
 ## Configure
 
@@ -64,7 +66,7 @@ default from
 
 ```json
 {
-  "depth": 8,
+  "depth": 60,
   "wall_mode": "full",
   "bindings": { "rotate_ccw": ["CUSTOM_Z"], "cat_zone": ["CUSTOM_Y"] }
 }
